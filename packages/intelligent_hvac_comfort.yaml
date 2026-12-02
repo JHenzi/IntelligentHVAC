@@ -774,7 +774,7 @@ automation:
         state: heat
       - condition: template
         value_template: >-
-          {% if trigger.id == 'start' %}true
+          {% if trigger.get('id') != 'replan' %}true
           {% else %}
             {% set sp = state_attr('climate.thermostat', 'temperature') | float(none) %}
             {% set old = trigger.from_state.state | float(none) if trigger.from_state else none %}
@@ -800,7 +800,7 @@ automation:
       - condition: template
         value_template: >-
           {{ current is none or current > setback | float
-             or (trigger.id == 'replan' and current < setback | float) }}
+             or (trigger.get('id') == 'replan' and current < setback | float) }}
       - action: climate.set_temperature
         target: { entity_id: climate.thermostat }
         data:
