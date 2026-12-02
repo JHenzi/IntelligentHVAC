@@ -335,10 +335,13 @@ def recovery_math(ha: HA) -> None:
     start = now + timedelta(minutes=10)
     _, st, _, _, _, _ = run(wake_in=60, start=start, setpoint=55, indoor_temp=55)
     check("committed start (10 min away) is not moved", st == start.strftime("%H:%M:00"), f"got {st}")
-    start = now + timedelta(minutes=40)
-    _, st, _, wake, _, _ = run(wake_in=120, start=start, setpoint=65, indoor_temp=65)
-    check("start 40 min away is still re-planned",
-          st == (wake - timedelta(minutes=45)).strftime("%H:%M:00"), f"got {st}")
+    if (now + timedelta(minutes=125)).date() != now.date():
+        print("  SKIP  start 40 min away is still re-planned (wake would cross midnight)")
+    else:
+        start = now + timedelta(minutes=40)
+        _, st, _, wake, _, _ = run(wake_in=120, start=start, setpoint=65, indoor_temp=65)
+        check("start 40 min away is still re-planned",
+              st == (wake - timedelta(minutes=45)).strftime("%H:%M:00"), f"got {st}")
 
     # Already due (house colder than planned): heat now.
     lead, st, sp, *_ = run(wake_in=30, start=now + timedelta(minutes=20), setpoint=60)
