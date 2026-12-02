@@ -5,6 +5,8 @@
   Intelligent HVAC learns the physics.</b>
 </p>
 
+<p align="center"><i>Made by a human, with AI, so machines serve human needs.</i></p>
+
 <p align="center">
   <img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-custom%20integration-41BDF5?logo=home-assistant&logoColor=white">
   <img alt="Release" src="https://img.shields.io/github/v/release/JHenzi/IntelligentHVAC?include_prereleases&sort=semver">
@@ -255,3 +257,7 @@ See [documentation/DEVELOPMENT.md](documentation/DEVELOPMENT.md).
 ## 📄 License
 
 [GPL-3.0](LICENSE)
+
+---
+
+<p align="center"><i>Made by a human, with AI, so machines serve human needs.</i></p>

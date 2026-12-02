@@ -25,5 +25,6 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           awk -v v="$v" '/^## /{p = ($2 == v)} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "CHANGELOG.md has no '## $v' section"; exit 1; }
+          printf '\n---\n_Made by a human, with AI, so machines serve human needs._\n' >> notes.md
           pre=""; [[ "$v" =~ [a-z] ]] && pre="--prerelease"
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes-file notes.md $pre
