@@ -4,6 +4,16 @@ Versions follow Home Assistant's format: `1.2.0b1` is a beta (published as a Git
 
 
 ## Unreleased
+- **Learns how wrong the overnight forecast runs.** `sensor.intelligent_hvac_overnight_low_bias`
+  compares the forecast low with the coldest reading seen each night; a slow
+  average (20% per night, shrunk toward 0 until several nights agree, capped
+  -8..+3 °F) corrects the low the setback plan uses.
+- **Setback follows the night.** If the plan rises after the setback starts, the
+  setpoint is raised to match (only while it is still the plan's setback, never
+  after the morning heat-up starts). Previously it was applied once at setback time.
+- **Setback savings sensor.** `sensor.intelligent_hvac_setback_savings` estimates
+  furnace minutes saved per night: heating fingerprint × °F-hours below target ÷ 24,
+  with a 7-night average and share of a day's heating. On the dashboard's Settings → Setback.
 - **Night setback is calculated, not tiered.** The fixed normal / moderate-cold /
   extreme-cold setback temperatures are gone. `sensor.intelligent_hvac_night_setback`
   picks tonight's setback: the lowest temperature the furnace can recover from

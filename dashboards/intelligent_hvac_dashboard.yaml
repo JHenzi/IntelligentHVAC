@@ -294,6 +294,41 @@ views:
         attribute: reason
         name: Why
         icon: mdi:information-outline
+      - type: attribute
+        entity: sensor.intelligent_hvac_night_setback
+        attribute: forecast_low_f
+        name: Raw forecast low
+        icon: mdi:weather-cloudy-clock
+        suffix: " °F"
+      - entity: sensor.intelligent_hvac_overnight_low_bias
+        name: Learned forecast correction
+      - type: attribute
+        entity: sensor.intelligent_hvac_overnight_low_bias
+        attribute: nights
+        name: Nights learned
+        icon: mdi:counter
+      - type: section
+        label: Savings (estimated from your fingerprint)
+      - entity: sensor.intelligent_hvac_setback_savings
+        name: Saved last night
+      - type: attribute
+        entity: sensor.intelligent_hvac_setback_savings
+        attribute: tonight_saved_min
+        name: Saved so far tonight
+        icon: mdi:piggy-bank-outline
+        suffix: " min"
+      - type: attribute
+        entity: sensor.intelligent_hvac_setback_savings
+        attribute: avg_saved_min
+        name: 7-night average
+        icon: mdi:chart-line
+        suffix: " min"
+      - type: attribute
+        entity: sensor.intelligent_hvac_setback_savings
+        attribute: avg_saved_pct
+        name: Share of a day's heating
+        icon: mdi:percent
+        suffix: " %"
     - type: entities
       title: Season mode
       show_header_toggle: false
