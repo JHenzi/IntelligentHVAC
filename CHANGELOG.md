@@ -3,7 +3,15 @@
 Versions follow Home Assistant's format: `1.2.0b1` is a beta (published as a GitHub pre-release), `1.2.0` is stable.
 
 
-## Unreleased
+## 1.2.0b3
+
+**Beta.** The house now plans its own nights. The setback is calculated each
+night from the forecast and what the model has learned, the morning start comes
+from physics instead of a fixed lead, and every morning and every night teach it
+something. New this round: it learns how wrong your forecast runs, follows a
+night that turns colder than planned, and estimates what each setback saves.
+
+### Added
 - **Learns how wrong the overnight forecast runs.** `sensor.intelligent_hvac_overnight_low_bias`
   compares the forecast low with the coldest reading seen each night; a slow
   average (20% per night, shrunk toward 0 until several nights agree, capped
@@ -42,8 +50,22 @@ Versions follow Home Assistant's format: `1.2.0b1` is a beta (published as a Git
   and commits 15 min before the start. If the house cools faster than predicted
   and the start is already due, it heats immediately. Replaces the fixed
   05:00-10:00 lockout and the setback-helper-based delta.
+- **Diagnostics.** A heating *fingerprint* (minutes of heating per degree-day)
+  with fit, balance point and 60-day refit; yesterday against the line; unusual
+  heating days; and warm-up accuracy (last predicted / actual / error, 14-run
+  bias and verdict). The daily record and heat-up log are kept for years.
+- **Ease off on warm days.** Learns how warm the house gets on its own from the
+  outdoor high, and on warm, sunny forecasts lowers the morning target by part
+  of the predicted overshoot, topping back up if the day doesn't deliver.
+- README: honest savings (in line with DOE guidance; the morning payback is
+  explained) and "the trade: a warmer morning".
 
-## Unreleased
+### Upgrading
+- Update the comfort package and dashboard along with the integration.
+- Set *Setback Starts* (`input_datetime.setback_time`); a new helper starts at 00:00.
+- The moderate / extreme cold setback helpers are gone; *Night Setback Minimum*
+  and *Longest Morning Heat-up* replace them.
+- New learned sensors start empty and fill in over the first nights.
 
 ### Fixed
 - **The heat-up start time was pinned to *wake − Fallback Recovery Lead* every day.** The smart start was clamped so it could never be later than the fallback lead, so any house that recovers faster than that (here: ~44 min per 5°F against a 90 min fallback) started at the same fixed time each morning and the model was ignored. The model's answer now stands, capped only by *Maximum Recovery Lead*. The fallback lead is used only when the model has no usable answer, and the fallback heat-up now fires only if the smart start time has passed by 5 minutes without the setpoint going up.
