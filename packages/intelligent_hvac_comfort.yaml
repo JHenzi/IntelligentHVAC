@@ -298,6 +298,124 @@ template:
           last_outdoor_f: "{{ trigger.event.data.get('outdoor_f', this.attributes.get('last_outdoor_f')) }}"
           last_measured: "{{ now().isoformat() }}"
 
+  # Learned overnight-low bias. Forecasts are for the airport, not your yard:
+  # each night we note the forecast low the plan used (at "Setback Starts")
+  # and the coldest outdoor reading actually seen before wake-up, and keep a
+  # slow running average of the difference (each night counts 20%). The value
+  # used is shrunk toward 0 by n / (n + 3), so it takes several nights to
+  # matter, and capped at -8..+3 °F (trusting "colder than forecast" more than
+  # "warmer", which is the side that costs a cold morning).
+  - triggers:
+      - trigger: time
+        at: input_datetime.setback_time
+        id: start
+      - trigger: time_pattern
+        minutes: /15
+        id: watch
+      - trigger: time
+        at: input_datetime.target_wake_up_time
+        id: learn
+    sensor:
+      - name: Intelligent HVAC Overnight Low Bias
+        unique_id: ihvac_overnight_low_bias
+        unit_of_measurement: "°F"
+        icon: mdi:weather-night
+        state: >-
+          {% set n = this.attributes.get('nights', 0) | int(0) %}
+          {% set avg = this.attributes.get('avg_error_f', 0) | float(0) %}
+          {% set fl = this.attributes.get('planned_low_f') %}
+          {% set seen = this.attributes.get('coldest_seen_f') %}
+          {% if trigger.id == 'learn' and fl is number and seen is number %}
+            {% set n = n + 1 %}
+            {% set e = [[seen - fl, -15] | max, 15] | min %}
+            {% set avg = e if n == 1 else avg * 0.8 + e * 0.2 %}
+          {% endif %}
+          {{ ([[avg * n / (n + 3), -8] | max, 3] | min) | round(1) }}
+        attributes:
+          nights: >-
+            {% set n = this.attributes.get('nights', 0) | int(0) %}
+            {{ n + 1 if trigger.id == 'learn' and this.attributes.get('planned_low_f') is number
+                       and this.attributes.get('coldest_seen_f') is number else n }}
+          avg_error_f: >-
+            {% set n = this.attributes.get('nights', 0) | int(0) %}
+            {% set avg = this.attributes.get('avg_error_f', 0) | float(0) %}
+            {% set fl = this.attributes.get('planned_low_f') %}
+            {% set seen = this.attributes.get('coldest_seen_f') %}
+            {% if trigger.id == 'learn' and fl is number and seen is number %}
+              {% set e = [[seen - fl, -15] | max, 15] | min %}
+              {{ (e if n == 0 else avg * 0.8 + e * 0.2) | round(2) }}
+            {% else %}{{ avg }}{% endif %}
+          last_error_f: >-
+            {% set fl = this.attributes.get('planned_low_f') %}
+            {% set seen = this.attributes.get('coldest_seen_f') %}
+            {% if trigger.id == 'learn' and fl is number and seen is number %}{{ (seen - fl) | round(1) }}
+            {% else %}{{ this.attributes.get('last_error_f') }}{% endif %}
+          planned_low_f: >-
+            {% if trigger.id == 'start' %}{{ state_attr('sensor.intelligent_hvac_night_setback', 'forecast_low_f') }}
+            {% elif trigger.id == 'learn' %}{{ none }}
+            {% else %}{{ this.attributes.get('planned_low_f') }}{% endif %}
+          coldest_seen_f: >-
+            {% set cur = states('sensor.outdoor_temperature_most_recent') | float(none) %}
+            {% if trigger.id == 'start' %}{{ cur }}
+            {% elif trigger.id == 'learn' %}{{ none }}
+            {% else %}
+              {% set prev = this.attributes.get('coldest_seen_f') %}
+              {% if this.attributes.get('planned_low_f') is not number %}{{ none }}
+              {% elif prev is number and cur is not none %}{{ [prev, cur] | min }}
+              {% else %}{{ cur if cur is not none else prev }}{% endif %}
+            {% endif %}
+
+  # Setback savings, estimated from physics rather than guessed. Heat lost
+  # through the envelope is proportional to (inside - outside), so the heat a
+  # setback saves is the heating fingerprint (minutes of furnace per °F-day)
+  # times the °F-hours the house spent below your daytime target, / 24.
+  # The morning heat-up that "pays back" the cold walls is already netted
+  # out: only the time the house was actually cooler counts. Accumulates from
+  # "Setback Starts"; the state is last night's total.
+  - triggers:
+      - trigger: time_pattern
+        minutes: /5
+        id: tick
+      - trigger: time
+        at: input_datetime.setback_time
+        id: roll
+    sensor:
+      - name: Intelligent HVAC Setback Savings
+        unique_id: ihvac_setback_savings
+        unit_of_measurement: min
+        icon: mdi:piggy-bank-outline
+        state: >-
+          {% if trigger.id == 'roll' %}{{ this.attributes.get('tonight_saved_min', 0) | float(0) | round(0) }}
+          {% else %}{{ this.state | float(0) }}{% endif %}
+        attributes:
+          tonight_deficit_f_h: >-
+            {% set d = this.attributes.get('tonight_deficit_f_h', 0) | float(0) %}
+            {% set tgt = states('input_number.target_temperature') | float(70) %}
+            {% set ind = states('sensor.intelligent_hvac_learned_indoor_temperature')
+                         | float(state_attr('climate.thermostat', 'current_temperature') | float(tgt)) %}
+            {% if trigger.id == 'roll' %}0
+            {% elif is_state('climate.thermostat', 'heat') %}{{ (d + [tgt - ind, 0] | max * 5 / 60) | round(2) }}
+            {% else %}{{ d }}{% endif %}
+          tonight_saved_min: >-
+            {% set d = this.attributes.get('tonight_deficit_f_h', 0) | float(0) %}
+            {% set fp = states('sensor.intelligent_hvac_heating_fingerprint') | float(0) %}
+            {{ 0 if trigger.id == 'roll' else (fp / 24 * d) | round(1) }}
+          last_night_deficit_f_h: >-
+            {{ this.attributes.get('tonight_deficit_f_h', 0) if trigger.id == 'roll'
+               else this.attributes.get('last_night_deficit_f_h', 0) }}
+          avg_saved_min: >-
+            {% set a = this.attributes.get('avg_saved_min') %}
+            {% if trigger.id == 'roll' %}
+              {% set x = this.attributes.get('tonight_saved_min', 0) | float(0) %}
+              {{ (x if a is not number else a * 6 / 7 + x / 7) | round(1) }}
+            {% else %}{{ a }}{% endif %}
+          # Share of a day's heating saved, vs. the same day with no setback.
+          avg_saved_pct: >-
+            {% set a = this.attributes.get('avg_saved_min') %}
+            {% set y = states('sensor.intelligent_hvac_heating_expected_minutes_yesterday') | float(0) %}
+            {{ (100 * a / (y + a)) | round(1) if a is number and y + a > 0 else none }}
+          method: fingerprint × °F-hours below target ÷ 24
+
   # Tonight's setback: the lowest temperature the furnace can recover from
   # within "Longest Morning Heat-up" at the forecast overnight low, never below
   # "Night Setback Minimum". Same physics as the recovery script:
@@ -319,6 +437,7 @@ template:
           - input_datetime.setback_time
           - sensor.intelligent_hvac_recovery_speed_factor
           - sensor.intelligent_hvac_time_to_target_5degf_heat
+          - sensor.intelligent_hvac_overnight_low_bias
     actions:
       # Hourly forecast when the weather entity has one, else daily (its low).
       - variables:
@@ -352,8 +471,31 @@ template:
                 {% set ns.t = ns.t + [f.templow | float] %}
               {% endif %}
             {% endfor %}
+            {% set fl = (ns.t | min) if ns.t else none %}
+            {# Learned forecast error: how much colder (or warmer) this house's
+               nights really get than the forecast says. Shrunk toward 0 until a
+               few nights have been seen, so one surprise night only nudges it. #}
+            {% set b = states('sensor.intelligent_hvac_overnight_low_bias') | float(0) %}
+            {% set ns.t = [fl + b] if fl is not none else [] %}
             {% set cur = states('sensor.outdoor_temperature_most_recent') | float(none) %}
             {% if cur is not none %}{% set ns.t = ns.t + [cur] %}{% endif %}
+            {{ (ns.t | min) if ns.t else none }}
+          forecast_low: >-
+            {% set wake = as_datetime(wake_dt) %}
+            {% set st = states('input_datetime.setback_time') %}
+            {% set t = today_at(st if st not in ['unknown', 'unavailable', ''] else '22:00:00') %}
+            {% set start = wake.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0) %}
+            {% set start = start if start < wake else start - timedelta(days=1) %}
+            {% set ns = namespace(t=[]) %}
+            {% for f in ((fc | default({})).get('weather.home', {})).get('forecast', []) %}
+              {% set ft = as_datetime(f.datetime) | as_local if f.datetime is defined else none %}
+              {% if ft is none %}
+              {% elif fc_type == 'hourly' and start <= ft <= wake and f.temperature is number %}
+                {% set ns.t = ns.t + [f.temperature | float] %}
+              {% elif fc_type == 'daily' and ft.date() == wake.date() and f.templow is number %}
+                {% set ns.t = ns.t + [f.templow | float] %}
+              {% endif %}
+            {% endfor %}
             {{ (ns.t | min) if ns.t else none }}
           minimum: "{{ states('input_number.nighttime_setback_temperature') | float(63) }}"
           target: "{{ states('input_number.target_temperature') | float(70) }}"
@@ -394,6 +536,8 @@ template:
         state: "{{ plan.setback | float | round(0) }}"
         attributes:
           overnight_low_f: "{{ low | round(1) if low is not none else none }}"
+          forecast_low_f: "{{ forecast_low | round(1) if forecast_low is not none else none }}"
+          forecast_bias_f: "{{ states('sensor.intelligent_hvac_overnight_low_bias') | float(0) }}"
           forecast_type: "{{ fc_type }}"
           reason: "{{ plan.reason }}"
           heat_up_from_setback_min: "{{ plan.heat_up_min }}"
@@ -616,10 +760,34 @@ automation:
     triggers:
       - trigger: time
         at: input_datetime.setback_time
+        id: start
+      # Overnight, the plan can turn colder than the evening forecast said.
+      # Follow it UP, but only if the thermostat is still at the setback we set
+      # (the plan's previous value), so a hand-set temperature is never touched,
+      # and never once the morning heat-up has started.
+      - trigger: state
+        entity_id: sensor.intelligent_hvac_night_setback
+        id: replan
     conditions:
       - condition: state
         entity_id: climate.thermostat
         state: heat
+      - condition: template
+        value_template: >-
+          {% if trigger.id == 'start' %}true
+          {% else %}
+            {% set sp = state_attr('climate.thermostat', 'temperature') | float(none) %}
+            {% set old = trigger.from_state.state | float(none) if trigger.from_state else none %}
+            {% set new = trigger.to_state.state | float(none) %}
+            {% set t = now().strftime('%H:%M:%S') %}
+            {% set st = states('input_datetime.setback_time') %}
+            {% set start = states('input_datetime.smart_recovery_start_time') %}
+            {% set start = start if start not in ['unknown', 'unavailable', '']
+                           else states('input_datetime.target_wake_up_time') %}
+            {{ sp is not none and old is not none and new is not none
+               and new > old and (sp - old) | abs < 0.5
+               and (t >= st or t < start) }}
+          {% endif %}
     actions:
       - variables:
           setback: >-
@@ -630,7 +798,9 @@ automation:
       # by hand (warm day, don't want heat), raising it to the setback would
       # switch the heat on, so leave it alone.
       - condition: template
-        value_template: "{{ current is none or current > setback | float }}"
+        value_template: >-
+          {{ current is none or current > setback | float
+             or (trigger.id == 'replan' and current < setback | float) }}
       - action: climate.set_temperature
         target: { entity_id: climate.thermostat }
         data:

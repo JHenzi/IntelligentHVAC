@@ -46,6 +46,7 @@ No cloud. No guesswork. No hard-coded "start heating at 6 AM". Just *"it takes t
 - 🎯 **Answers the questions automations care about:** *How long to recover 5°F? Can the AC keep up today? When should I start pre-cooling?*
 - ⏰ **A smart start that watches the night unfold.** The heat-up time is planned from where the house will *actually* be at dawn: your real setpoint, the indoor and outdoor temperatures, and how fast the house is losing heat tonight. It re-plans every 5 minutes, then locks in shortly before the start so it never drifts late.
 - 🌙 **A setback sized to tonight's weather.** You choose the coolest you're comfortable with; on cold nights the setback is raised to the lowest temperature your furnace can recover from in the time you allow, using the forecast overnight low.
+- 📊 **Measures its own savings.** A savings sensor estimates each night's furnace minutes saved, from your house's own heating fingerprint.
 - 📏 **Learns from every morning.** Each heat-up is timed against the prediction. The running ratio of actual to predicted corrects both the start time and the setback, so the plan converges on your actual furnace.
 - 🌬️ **Knows when to do nothing.** Cool night and the house is already shedding heat? It tells you to open the windows or coast instead of burning AC.
 - 📈 **Honest about uncertainty.** Every fit is backtested against your own past heat-ups; confidence is driven by the measured error in minutes.
@@ -219,6 +220,23 @@ For a gas furnace, a cooler house always loses less heat, so a deeper setback al
    *k* is the learned heat-loss rate; *P* is the learned heating power.
 3. **It stays on the safe side.** The time budget is reduced by the model's backtest error. Heating power is derated when the low is colder than anything the model has seen, and the derating relaxes as cold-weather data comes in.
 4. **Every morning teaches it.** *Smart Recovery: Measure Heat-up* times each heat-up against the prediction. `sensor.intelligent_hvac_recovery_speed_factor` keeps a running actual/predicted ratio and scales both the start time and the setback.
+5. **Every night teaches it too.** Forecasts are for the airport, not your yard. `sensor.intelligent_hvac_overnight_low_bias` compares the forecast low the plan used with the coldest reading actually seen, and learns how far off the forecast runs for *your* house. It moves slowly on purpose: each night counts 20%, and it's shrunk toward zero until several nights agree, so one surprise night only nudges it.
+6. **It follows the night as it unfolds.** If the plan turns colder after the setback has started, the setpoint is raised to match, but only while it's still the setback the plan set, so a temperature you set by hand is never touched.
+
+None of this is tuned to one house. Thick walls, a big furnace, or a drafty old place each learn their own heat loss, heating power, recovery speed and forecast error, starting conservative and converging over the first weeks.
+
+### What it saves, and what it doesn't
+
+The goal is honest savings, in line with the U.S. DOE's guidance (roughly up to 10% a year from a 7–10°F setback for 8 hours):
+
+- **Savings come only from the hours the house is actually cooler.** Heat leaks out in proportion to how much warmer it is inside than outside, so a cooler house leaks less. That's the whole saving.
+- **Much of the "furnace off all night" is paid back in the morning.** Walls, floors and furniture give up heat overnight, and the furnace puts it back after wake-up. Expect real but modest savings, not "no heating all night = 8 hours saved".
+- **Holding the night warmer never saves more** with a gas furnace. A warmer house loses heat faster all night. (Heat pumps with electric backup are the exception; see the note below.)
+- **Measured, not claimed:** `sensor.intelligent_hvac_setback_savings` estimates each night's savings from your own *heating fingerprint* × the °F-hours spent below target. Its attributes include a running average in minutes and as a share of a day's heating.
+
+### The trade: a warmer morning
+
+After the house reaches the target, the furnace keeps running longer cycles for a couple of hours while the walls and furniture warm back up. You'll notice warm forced air through the morning. If you work from home, that's a cozy morning, not a malfunction.
 
 Tonight's setback, the forecast low it used and the expected heat-up are on the dashboard (Settings → Setback). Details: [packages/README.md](packages/README.md#night-setback-as-deep-as-the-furnace-can-recover-from).
 
